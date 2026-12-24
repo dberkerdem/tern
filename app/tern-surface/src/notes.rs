@@ -203,9 +203,8 @@ pub(crate) struct Notes {
 	/// Each note's line boxes in `main` (window px from its origin), and
 	/// its badge's place there.
 	drawn:     Vec<Drawn>,
-	/// What the boxes were measured from, a stamp per range (`None` for a
-	/// range whose node isn't drawn); `None`: measure them again.
-	stamp:     Option<Vec<Option<Stamp>>>,
+	/// What the boxes and badges were measured from; `None`: measure them again.
+	stamp:     Option<Measurement>,
 	/// The overlay, once made.
 	layer:     Option<NodeId>,
 	/// The note under the pointer.
@@ -219,6 +218,15 @@ pub(crate) struct Notes {
 struct Drawn {
 	boxes: Vec<gfx::Rect>,
 	badge: Option<gfx::Vec2>,
+}
+
+/// The room for badges can change even when the marked nodes stay put.
+#[derive(PartialEq)]
+struct Measurement {
+	width:  f32,
+	zoom:   f32,
+	/// One stamp per range, `None` if its node isn't drawn.
+	ranges: Vec<Option<Stamp>>,
 }
 
 /// A drawn range's node element and its place and layout, when measured.
@@ -269,15 +277,16 @@ pub(crate) fn fit(cx: &mut Cx<'_>) -> bool {
 		cx.on(main, EventKind::PointerMove, moved);
 		cx.on(main, EventKind::PointerLeave, |st, _, _| hover(st, None));
 	}
-	let origin = cx.ui.rect(main).raw().origin();
+	let region = cx.ui.rect(main).raw();
+	let origin = region.origin();
+	let zoom = cx.ui.current_zoom(main).max(f32::EPSILON);
 	let surface = cx.surface.id();
-	// Each range's node element, where it is and how it was laid out.
-	let mut stamp = Vec::new();
+	let mut stamp = Measurement { width: region.w, zoom, ranges: Vec::new() };
 	for note in &cx.st.chrome.notes.list {
 		let shown = note.surface.as_deref().is_none_or(|s| s == surface);
 		for range in &note.ranges {
 			let el = shown.then(|| drawn_el(cx.ui, cx.st, &range.node)).flatten();
-			stamp.push(el.map(|el| Stamp {
+			stamp.ranges.push(el.map(|el| Stamp {
 				el,
 				layout: cx.ui.layout_revision(el),
 				text: cx.ui.text_revision(el),
@@ -288,9 +297,7 @@ pub(crate) fn fit(cx: &mut Cx<'_>) -> bool {
 	if cx.st.chrome.notes.stamp.as_ref() == Some(&stamp) {
 		return false;
 	}
-	let main_w = cx.ui.rect(main).raw().w;
-	// The badges' CSS px into window px, which the boxes measure.
-	let zoom = cx.ui.current_zoom(main).max(f32::EPSILON);
+	let main_w = region.w;
 	let mut drawn = Vec::new();
 	let mut badges = Vec::<gfx::Rect>::new();
 	let mut at = 0;
@@ -298,7 +305,7 @@ pub(crate) fn fit(cx: &mut Cx<'_>) -> bool {
 		let mut boxes = Vec::new();
 		let mut node_right = 0.0_f32;
 		for range in &note.ranges {
-			let drawn_at = stamp[at];
+			let drawn_at = stamp.ranges[at];
 			at += 1;
 			let Some(s) = drawn_at else {
 				continue;
@@ -338,7 +345,7 @@ pub(crate) fn fit(cx: &mut Cx<'_>) -> bool {
 	let notes = &mut cx.st.chrome.notes;
 	notes.stamp = Some(stamp);
 	notes.drawn = drawn;
-	draw(cx.ui, main, notes);
+	draw(cx.ui, main, notes, zoom);
 	true
 }
 
@@ -385,7 +392,7 @@ fn drawn_span(ui: &Document, el: NodeId, from: usize, to: usize) -> Option<(Text
 
 /// Draws the notes' boxes and badges ([`Notes::drawn`]) in the overlay at
 /// `main`'s origin, made anew.
-fn draw(ui: &mut Document, main: NodeId, notes: &mut Notes) {
+fn draw(ui: &mut Document, main: NodeId, notes: &mut Notes, zoom: f32) {
 	let layer = *notes.layer.get_or_insert_with(|| {
 		let el = ui.create(Tag::Div);
 		ui.add_class(el, "sf-deco");
@@ -399,7 +406,6 @@ fn draw(ui: &mut Document, main: NodeId, notes: &mut Notes) {
 		ui.remove(child);
 	}
 	// Window px into the region's px.
-	let zoom = ui.current_zoom(main).max(f32::EPSILON);
 	let px = |v: f32| Length::Px(v / zoom);
 	for (i, (note, drawn)) in notes.list.iter().zip(&notes.drawn).enumerate() {
 		let tone = note.tone.as_deref().unwrap_or("accent");

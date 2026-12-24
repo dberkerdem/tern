@@ -11,7 +11,7 @@ use tern_surface::{
 	notes::{Look, Note, NoteAct, Of, Selected, TextRange},
 };
 
-use crate::support::Pane;
+use crate::support::{Pane, apc};
 
 /// A prompt `q` (in `p`) and a reply `r` holding Markdown `m` drawing
 /// `markdown` and a `text` node `t`.
@@ -203,6 +203,55 @@ fn a_note_marks_every_line_it_spans_and_skips_what_is_not_drawn() {
 	let drawn = marks(&mut pane);
 	assert!(drawn.len() >= 2, "a mark per wrapped line: {drawn:?}");
 	assert!(drawn.windows(2).all(|w| w[1].y > w[0].y), "{drawn:?}");
+}
+
+/// A capped paragraph stays put while its margin loses and regains room
+/// for a badge. The note itself never changes.
+#[test]
+fn a_badge_follows_the_available_margin_on_resize() {
+	let mut pane = Pane::new();
+	// A plugin surface, not a chat whose paragraphs center on resize.
+	pane
+		.screen
+		.feed(&apc("x", &json!({"id": "s1", "keep": false})));
+	pane
+		.screen
+		.feed(&apc("o", &json!({"id": "s1", "mode": "inline"})));
+	pane.app.ui.add_sheet(
+		"note.css",
+		".sf-region.sf-main { padding: 0 } .sf-main > .sf-md { max-width: 288px }",
+	);
+	pane.main(&[json!({"id": "m", "k": "md", "p": {"text": "One word"}})]);
+	let range = TextRange { node: "m".into(), from: 0, to: 3, of: Of::Source };
+	pane
+		.view
+		.set_notes(&mut pane.app.ui, vec![note("q", vec![range], Some("Question"))]);
+	pane.sync();
+	let md = pane.el("m").expect("paragraph");
+	let badge = |pane: &mut Pane| {
+		let ui = &mut pane.app.ui;
+		let id = ui.query_all(".sf-note-badge").expect("selector")[0];
+		ui.rect(id).raw()
+	};
+	let right = pane.app.ui.rect(md).raw().right();
+	assert!(badge(&mut pane).x >= right);
+
+	let narrow = right + 20.0;
+	pane.app.ui.set_viewport(narrow, 600.0, 1.0);
+	pane.sync();
+	let moved = badge(&mut pane);
+	assert!(moved.right() <= narrow, "{moved:?} clipped at {narrow}");
+
+	let wider = right + 96.0;
+	pane.app.ui.set_viewport(wider, 600.0, 1.0);
+	pane.sync();
+	assert!(badge(&mut pane).x >= right, "back in the margin");
+
+	// Double the badge's size but keep the paragraph at its original scale.
+	pane.app.ui.set_style(pane.host, "zoom: 2");
+	pane.app.ui.set_style(md, "zoom: 0.5");
+	pane.sync();
+	assert!(badge(&mut pane).right() <= wider, "zoomed badge clipped");
 }
 
 /// Badges of notes on the same line stack down out of each other's way,
