@@ -1206,6 +1206,80 @@ fn ui_entry_styles_install_with_the_package_sheet() {
 	assert!(sheet.rules > 0, "the scoped rule parses");
 }
 
+/// Run a layout change in a command or its timer. After startup only
+/// the window's own scheduled work can deliver the resulting events.
+fn idle_layout_events(action: &str, timer: bool) -> Vec<String> {
+	let dir = tempfile::tempdir().unwrap();
+	let probe = start(
+		dir.path(),
+		"probe",
+		&format!(
+			r#"
+			local tern = require("tern")
+			heard = {{}}
+			local a, b
+			tern.on("focus", function(ev)
+				if a then table.insert(heard, if ev.pane == a then "A" else "B") end
+			end)
+			tern.on("pane_closed", function(ev)
+				if ev.pane == b then table.insert(heard, "closed B") end
+			end)
+			local function change(cx)
+				a = cx.session:focused()
+				for _, p in cx.session:panes() do
+					if p.pane ~= a then b = p.pane end
+				end
+				{action}
+				ran = true
+			end
+			tern.command({{id = "go", title = "Go", run = function(cx)
+				if {timer} then tern.timer(0, change) else change(cx) end
+			end}})
+		"#
+		),
+	);
+	let mut app = event_app(vec![probe]);
+	app.session.split(crate::layout::Axis::Row);
+	app.poll();
+	let mut t = 0.0;
+	let mut frame = |app: &mut Tern| {
+		t += 16.0;
+		let _ = stencil_window::Doc::tick(app, t);
+		stencil_window::update(app, t);
+	};
+	for _ in 0..3 {
+		frame(&mut app);
+	}
+	assert!(run_action(&mut app, "plugin.probe.go"));
+	for _ in 0..5 {
+		frame(&mut app);
+	}
+	let plugin = &app.plugins.registry.plugins[0];
+	assert!(plugin.vm.lua().globals().get::<bool>("ran").unwrap());
+	assert!(app.wakes.plugin_wake.is_none(), "the window should be idle again");
+	heard(plugin)
+}
+
+#[test]
+fn a_timer_focusing_another_pane_wakes_its_listener() {
+	assert_eq!(idle_layout_events("cx.layout:focus(b)", true), ["B"]);
+}
+
+#[test]
+fn a_timer_returning_focus_hears_both_changes() {
+	assert_eq!(idle_layout_events("cx.layout:focus(b); cx.layout:focus(a)", true), ["B", "A"]);
+}
+
+#[test]
+fn a_timer_closing_another_pane_wakes_its_listener() {
+	assert_eq!(idle_layout_events("cx.layout:close(b)", true), ["closed B"]);
+}
+
+#[test]
+fn a_command_returning_focus_hears_both_changes() {
+	assert_eq!(idle_layout_events("cx.layout:focus(b); cx.layout:focus(a)", false), ["B", "A"]);
+}
+
 /// Zoom on, then off, tells `zoom_changed` each time with the tab; a
 /// toggle that leaves the zoom as it was (a tab of one block) tells
 /// nothing.
