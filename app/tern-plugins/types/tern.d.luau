@@ -3040,6 +3040,9 @@ export type ExportSpec = {
 	doc: string,
 }
 
+-- A handler can decline to answer by returning nothing, distinct in Luau from returning nil.
+type ReplyHandler<R, Args...> = ((Args...) -> R) | ((Args...) -> ())
+
 declare tern: {
 	--- Pure pane UI only. These helpers render keyed native markup and do not reach the service.
 	kit: {
@@ -3362,9 +3365,41 @@ declare tern: {
 	--- request is queued.
 	on: ((name: "locale", fn: (ev: LocaleEvent, cx: WindowCx) -> ()) -> ())
 		& ((name: "locale", fn: (ev: LocaleEvent) -> ()) -> ())
+		& ((name: "window_start" | "unload", fn: (cx: WindowCx) -> ()) -> ())
+		& ((name: "unload", fn: (cx: EffectCx) -> ()) -> ())
+		& ((name: "process_exit", fn: (ev: ProcessExitEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "process_exit", fn: (ev: ProcessExitEvent, cx: EffectCx) -> ()) -> ())
+		& ((name: "focus", fn: (ev: FocusEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "pane_created" | "pane_closed", fn: (ev: PaneLifecycleEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "tab_created" | "tab_closed", fn: (ev: TabEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "command_started", fn: (ev: CommandStartedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "command_started", fn: (ev: CommandStartedEvent, cx: EffectCx) -> ()) -> ())
+		& ((name: "command_finished", fn: (ev: CommandFinishedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "command_finished", fn: (ev: CommandFinishedEvent, cx: EffectCx) -> ()) -> ())
+		& ((name: "cwd", fn: (ev: CwdEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "cwd", fn: (ev: CwdEvent, cx: EffectCx) -> ()) -> ())
+		& ((name: "title", fn: (ev: TitleEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "title", fn: (ev: TitleEvent, cx: EffectCx) -> ()) -> ())
+		& ((name: "agent_finished", fn: (ev: AgentFinishedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "agent_state", fn: (ev: AgentStateEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "review_changed", fn: (ev: ReviewChangedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "git_changed", fn: (ev: GitChangedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "float_moved", fn: (ev: FloatMovedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "split_resized", fn: (ev: SplitResizedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "zoom_changed", fn: (ev: ZoomChangedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "session_ended", fn: (ev: SessionEndedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "budget", fn: (ev: BudgetEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "canvas_action", fn: ReplyHandler<boolean?, CanvasAction, WindowCx>) -> ())
+		& ((name: "canvas_resized", fn: (ev: CanvasResized, cx: WindowCx) -> ()) -> ())
+		& ((name: "widget_action", fn: ReplyHandler<boolean?, WidgetActionEvent, WindowCx>) -> ())
+		& ((name: "widget_action", fn: (ev: WidgetActionEvent, cx: EffectCx) -> ()) -> ())
+		& ((name: "annotation", fn: ReplyHandler<boolean?, AnnotationEvent, WindowCx>) -> ())
+		& ((name: "notification_action", fn: (ev: NotificationActionEvent, cx: WindowCx) -> ()) -> ())
 		& ((name: "editor_hover", fn: (ev: EditorHover, cx: WindowCx) -> ()) -> ())
-		& ((name: "annotation", fn: (ev: AnnotationEvent, cx: WindowCx) -> boolean?) -> ())
-		& ((name: "message", fn: (ev: HostMessage, cx: EffectCx) -> any) -> ())
+		& ((name: "spawn", fn: ReplyHandler<SpawnSpec?, SpawnSpec>) -> ())
+		& ((name: "reopen", fn: ReplyHandler<string?, ReopenEvent>) -> ())
+		& ((name: "pane_exited", fn: (ev: PaneExitedEvent, cx: EffectCx) -> ()) -> ())
+		& ((name: "message", fn: ReplyHandler<any, HostMessage, EffectCx>) -> ())
 		& ((name: string, fn: (...any) -> ...any) -> ()),
 
 	--- Window only: adds a palette command, also bindable as action `plugin.<plugin>.<id>`.
