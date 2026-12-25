@@ -301,6 +301,7 @@ ends that happened meanwhile (at most 64 per plugin). The payload:
 | `focus` | `(ev, cx)` | `{pane: number, tab: number}` |
 | `pane_created` | `(ev, cx)` | `{pane: number}` |
 | `pane_closed` | `(ev, cx)` | `{pane: number}` |
+| `pane_exited` | `(ev, cx)` | `{pane: number, status: number}` |
 | `tab_created` | `(ev, cx)` | `{tab: number}` |
 | `tab_closed` | `(ev, cx)` | `{tab: number}` |
 | `command_started` | `(ev, cx)` | `{pane: number, line: string}` |
@@ -368,6 +369,14 @@ don't fire `pane_created` or `tab_created`.
 | Field | Meaning |
 | --- | --- |
 | `pane` | The pane |
+
+### `pane_exited`
+
+The window saw a pane's program exit. As on the host, `pane` is its id and
+`status` the exit status. No shell integration is needed. This fires even
+when the pane stays open. If the exit closes the pane, `pane_exited` comes
+before `pane_closed`, but `cx.session:pane(ev.pane)` may already be `nil`.
+Closing a pane alone doesn't count as a program exit.
 
 ### `tab_created`, `tab_closed`
 
