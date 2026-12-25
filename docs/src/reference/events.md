@@ -378,6 +378,11 @@ when the pane stays open. If the exit closes the pane, `pane_exited` comes
 before `pane_closed`, but `cx.session:pane(ev.pane)` may already be `nil`.
 Closing a pane alone doesn't count as a program exit.
 
+The window reports each live exit once. Attaching or reconnecting doesn't
+replay an exit from a saved screen, including one that happened while the
+link was down. A program restarted in the same pane can report a new exit
+even with the same status.
+
 ### `tab_created`, `tab_closed`
 
 A tab opened or went away in this window, including a tab made by moving a

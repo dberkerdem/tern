@@ -1552,6 +1552,7 @@ impl Client {
 			// the original if restart fails). Keep an installed mirror live.
 			let state = panes.map.entry(pane).or_default();
 			state.exit = None;
+			state.live_exit = false;
 			state.pending_restart = Some(restart_id);
 			if state.pending.is_some() {
 				state.resync = true;
@@ -2083,6 +2084,18 @@ impl Client {
 		if self.shared.level() >= wire::TMUX_LEVEL {
 			self.shared.send(&Request::TmuxPane { pane });
 		}
+	}
+
+	/// Once the mirror has drained its final output, was this a live exit
+	/// rather than a status restored from a snapshot?
+	pub(crate) fn take_live_exit(&self, pane: u64) -> bool {
+		self
+			.shared
+			.panes
+			.lock()
+			.map
+			.get_mut(&pane)
+			.is_some_and(|state| std::mem::take(&mut state.live_exit))
 	}
 
 	/// Whether pane `pane` stays after its program exits: a window keeps

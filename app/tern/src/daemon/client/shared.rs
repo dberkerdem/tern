@@ -266,6 +266,9 @@ pub(super) struct PaneState {
 	pub(super) resync:          bool,
 	/// Its program's exit status.
 	pub(super) exit:            Option<i32>,
+	/// A live `Exited` not yet heard by the window. Snapshots carry the
+	/// status too, but neither announce an exit nor cancel one in flight.
+	pub(super) live_exit:       bool,
 	/// Live PTY child as last confirmed on a local daemon connection.
 	pub(super) child_pid:       Option<u32>,
 	/// The last size it asked for: cols, rows, pixel width and height.
@@ -1025,6 +1028,7 @@ impl Shared {
 					let mut panes = self.panes.lock();
 					let state = panes.map.entry(pane).or_default();
 					state.exit = Some(status);
+					state.live_exit = true;
 					state.child_pid = None;
 				}
 				self.notify(Capability::Session);
