@@ -216,9 +216,9 @@ pub fn wait(script: &Script, agent: &str, until: Until, timeout: Duration) -> io
 				std::thread::sleep(budget);
 				return Err(timed_out());
 			}
-			// A read started at the deadline cannot get a reply. Leave the
-			// window a quarter of the last interval to answer one more read.
-			last_poll = budget <= WAIT_POLL;
+			// A read started at the deadline cannot get a reply. A full poll
+			// must still leave a quarter of the interval for the final read.
+			last_poll = budget <= WAIT_POLL + WAIT_POLL / 4;
 			std::thread::sleep(if last_poll {
 				budget.saturating_sub(budget / 4)
 			} else {
