@@ -1313,22 +1313,18 @@ impl Daemon {
 				&& client.conn.kind.is_window()
 				&& client.key.sees(window)
 				&& Some(id) != skip
-				&& level(client.conn.version))
+				&& level(client.conn.version)
+				&& pane.is_none_or(|pane| client.hears(pane)))
 			{
 				continue;
 			}
-			let metered = metered_stream && client.metered();
 			if let Some(pane) = pane
-				&& (!client.hears(pane) || (metered && client.pane_paused(pane)))
+				&& client.metered()
+				&& metered_stream
 			{
-				if matches!(reply, Reply::Exited { .. }) {
-					client.view.defer_exit(pane);
+				if client.pane_paused(pane) {
+					continue;
 				}
-				continue;
-			}
-			if let Some(pane) = pane
-				&& metered
-			{
 				let Some(frame) =
 					frame.get_or_init(|| shared_frame(reply, wire::MAX_FRAME + size_of::<u32>()))
 				else {
@@ -1348,9 +1344,6 @@ impl Daemon {
 						_ => pane_seq,
 					};
 					flow.paused_at = Some(if flow.prefix_sent { u64::MAX } else { last });
-					if matches!(reply, Reply::Exited { .. }) {
-						client.view.defer_exit(pane);
-					}
 					tracing::debug!(id, pane, "pane output paused for a slow mirror");
 				}
 				continue;
@@ -3863,12 +3856,7 @@ impl Daemon {
 		let Some(p) = self.panes.get_mut(&pane) else {
 			return;
 		};
-		// Replay includes the Exited frame. Only the connection that missed
-		// it while attached should get it; others get the saved status.
-		let live_exit = p.exited.filter(|_| client.view.exit_due(pane));
-		let have = have.filter(|_| {
-			!client.conn.json && epoch == current && (p.exited.is_none() || live_exit.is_some())
-		});
+		let have = have.filter(|_| !client.conn.json && epoch == current);
 		p.term.set_surface_clock(clock);
 		let numbering = p.term.screen().history_generation();
 		p.sent.numbered(p.seq, numbering);
@@ -3930,7 +3918,7 @@ impl Daemon {
 				pane,
 				cols: screen.cols(),
 				rows: screen.rows(),
-				exited: p.exited.filter(|_| live_exit.is_none()),
+				exited: p.exited,
 				keep_open: p.keep_open,
 				screen: screen_bytes,
 				instance: p.instance,
@@ -3942,10 +3930,6 @@ impl Daemon {
 				return;
 			};
 			frames.push(frame);
-			// As in a replay, the final screen precedes the live exit.
-			if let Some(status) = live_exit {
-				frames.extend(framed(&Reply::Exited { pane, status }).map(SharedFrame::from));
-			}
 			let password = Reply::PasswordInput { pane, on: p.password_input() };
 			frames.extend(framed(&password).map(SharedFrame::from));
 			frames.extend(view.as_ref().and_then(framed).map(SharedFrame::from));

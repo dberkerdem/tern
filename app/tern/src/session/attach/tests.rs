@@ -44,13 +44,11 @@ mod pane_exits {
 		}
 	}
 
-	fn window(exited: Option<i32>) -> (Session, Client, u64) {
+	fn connect(s: &Session, id: u64, exited: Option<i32>) -> (Client, Welcome) {
 		let (client, _) = client::recording(VERSION, None);
-		let mut s = Session::new(crate::settings::Settings::default(), std::env::temp_dir(), true);
-		let id = s.focus_id().unwrap();
 		let layout = serde_json::to_string(&s.structure(LOCAL)).unwrap();
 		client.hear(snapshot(id, 1, exited, 0));
-		s.attach(client.clone(), Welcome {
+		(client, Welcome {
 			ids:      native(id) + 1,
 			layout:   Some(layout),
 			identity: Identity::local(),
@@ -59,7 +57,14 @@ mod pane_exits {
 			version:  VERSION,
 			plugins:  None,
 			window:   Some(String::new()),
-		});
+		})
+	}
+
+	fn window(exited: Option<i32>) -> (Session, Client, u64) {
+		let mut s = Session::new(crate::settings::Settings::default(), std::env::temp_dir(), true);
+		let id = s.focus_id().unwrap();
+		let (client, welcome) = connect(&s, id, exited);
+		s.attach(client.clone(), welcome);
 		s.set_wake(stencil_thread::Wake::Noop);
 		(s, client, id)
 	}
@@ -80,8 +85,10 @@ mod pane_exits {
 	}
 
 	#[test]
-	fn attaching_shows_an_old_exit_without_announcing_it() {
-		let (mut s, _, id) = window(Some(7));
+	fn attaching_reports_an_already_exited_program_once() {
+		let (mut s, client, id) = window(Some(7));
+		assert_eq!(poll(&mut s, id), (Some(7), vec![(id, 7)]));
+		client.hear(snapshot(id, 1, Some(7), 0));
 		assert_eq!(poll(&mut s, id), (Some(7), vec![]));
 	}
 
@@ -96,11 +103,35 @@ mod pane_exits {
 	}
 
 	#[test]
-	fn an_exit_learned_from_a_resync_is_not_live() {
+	fn reconnecting_reports_only_an_exit_the_window_missed() {
+		for reported in [false, true] {
+			let (mut s, client, id) = window(None);
+			assert_eq!(poll(&mut s, id), (None, vec![]));
+			if reported {
+				client.hear(Reply::Exited { pane: native(id), status: 7 });
+				assert_eq!(poll(&mut s, id), (Some(7), vec![(id, 7)]));
+			}
+			s.drop_terminals(LOCAL, "disconnected");
+			let (back, welcome) = connect(&s, id, Some(7));
+			s.join_host(LOCAL, back, welcome, true, None);
+			let expected = if reported { vec![] } else { vec![(id, 7)] };
+			assert_eq!(poll(&mut s, id), (Some(7), expected));
+		}
+	}
+
+	#[test]
+	fn a_slow_window_learns_of_an_exit_from_its_catch_up_screen() {
 		let (mut s, client, id) = window(None);
 		assert_eq!(poll(&mut s, id), (None, vec![]));
+		// A checkpoint replaces unprocessed output without a separate Exited.
+		client.hear(Reply::Output {
+			pane:   native(id),
+			bytes:  Bytes::from_static(b"working"),
+			seq:    1,
+			credit: 0,
+		});
 		client.hear(snapshot(id, 1, Some(7), 0));
-		assert_eq!(poll(&mut s, id), (Some(7), vec![]));
+		assert_eq!(poll(&mut s, id), (Some(7), vec![(id, 7)]));
 	}
 
 	#[test]

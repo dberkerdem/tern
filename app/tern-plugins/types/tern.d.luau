@@ -2152,7 +2152,7 @@ export type TitleEvent = {
 }
 
 --- `pane_exited` payload: a pane's program exited, even if the pane stays open.
---- Windows report live exits only, not exits learned on attach or reconnect.
+--- A window reports an exit when it first learns of it, even on attach or reconnect.
 export type PaneExitedEvent = {
 	--- Pane id.
 	pane: number,

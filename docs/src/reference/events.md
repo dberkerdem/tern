@@ -378,11 +378,12 @@ when the pane stays open. If the exit closes the pane, `pane_exited` comes
 before `pane_closed`, but `cx.session:pane(ev.pane)` may already be `nil`.
 Closing a pane alone doesn't count as a program exit.
 
-The window reports each live exit once. If the window is waiting for a
-pane's screen or catching up on output, the event can arrive with the
-screen. Attaching or reconnecting doesn't replay an old exit, including
-one that happened while the link was down. A program restarted in the
-same pane can report a new exit even with the same status.
+Each window reports an exit when it first learns of it. A new window
+opening on an already exited pane gets one event. A window catching up
+on output or reconnecting after a program ended gets the event with the
+pane's screen if it hasn't already reported the exit. Seeing the same
+exit again doesn't fire another event. Restarting a program in the pane
+lets it report another exit, even with the same status.
 
 ### `tab_created`, `tab_closed`
 
