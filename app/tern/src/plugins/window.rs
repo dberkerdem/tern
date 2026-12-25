@@ -1664,7 +1664,7 @@ fn with_inner<R>(app: &mut Tern, render: bool, f: impl FnOnce(&mut Window, &mut 
 /// When to poll next, as a real instant. A callback can queue events
 /// after the poll took its batch, or outside a poll altogether.
 fn poll_deadline(app: &Tern, real: Instant) -> Option<Instant> {
-	if !app.session.plugin.events.is_empty() && !app.plugins.registry.plugins.is_empty() {
+	if !app.session.plugin.events.is_empty() {
 		return Some(real);
 	}
 	// A manual clock (headless) is virtual, so the wait is as many real
