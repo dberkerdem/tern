@@ -198,6 +198,8 @@ struct Viewed {
 	/// It brought the pane's mirror into sync ([`Request::Sync`]), if it
 	/// pulls its screens ([`Client::pulls`]): only synced panes reach it.
 	synced:   bool,
+	/// This window missed a live exit while waiting for a screen or credit.
+	exit_due: bool,
 	/// Flow control for a [`wire::CREDIT_LEVEL`] window: unacknowledged
 	/// bytes and whether delivery waits for credit or outbox headroom.
 	flow:     Option<PaneFlow>,
@@ -214,6 +216,7 @@ impl Viewed {
 	const fn is_empty(&self) -> bool {
 		self.size.is_none()
 			&& !self.synced
+			&& !self.exit_due
 			&& self.flow.is_none()
 			&& self.checkout.is_none()
 			&& self.blobs.is_empty()
@@ -274,6 +277,16 @@ impl View {
 		self.panes.get(&pane).is_some_and(|viewed| viewed.synced)
 	}
 
+	/// Send the exit with the next successful sync on this connection.
+	pub(super) fn defer_exit(&mut self, pane: u64) {
+		self.panes.entry(pane).or_default().exit_due = true;
+	}
+
+	/// Whether the next sync owes this window a live exit.
+	pub(super) fn exit_due(&self, pane: u64) -> bool {
+		self.panes.get(&pane).is_some_and(|viewed| viewed.exit_due)
+	}
+
 	/// `pane` is in sync with a fresh mirror: its old flow is forgotten and,
 	/// when the window is metered, a fresh one starts.
 	pub(super) fn start(&mut self, pane: u64, metered: bool) {
@@ -286,6 +299,7 @@ impl View {
 	pub(super) fn resumed(&mut self, pane: u64) {
 		let viewed = self.panes.entry(pane).or_default();
 		viewed.synced = true;
+		viewed.exit_due = false;
 		if let Some(flow) = &mut viewed.flow {
 			flow.paused_at = None;
 			flow.wait_bulk = None;
@@ -298,6 +312,7 @@ impl View {
 		self.forget_flow(pane);
 		if let Some(viewed) = self.panes.get_mut(&pane) {
 			viewed.synced = false;
+			viewed.exit_due = false;
 		}
 		self.prune(pane);
 	}
