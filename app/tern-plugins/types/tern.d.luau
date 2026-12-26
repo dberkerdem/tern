@@ -947,12 +947,24 @@ export type SpawnSpec = {
 	program: string,
 	--- Its arguments.
 	args: { string },
-	--- Working directory (always set; only the daemon expands a leading `~` in a returned one).
-	cwd: string,
-	--- Only the variables the daemon sets for the pane (`TERN_IDENTITY`, `TERN_PANE`, `TERN_PANE_SOCKET`,
-	--- `TERN_WINDOW_KEY`, `TERN_WINDOW_SOCKET`, `TERN_EXE`, `TERN_LENSES`, `TERN_LENSES_OFF`, `TERN_COMPLETE`, `TERN_BLOB_DIR`); the pane's base environment is the
+	--- Working directory, or nil if an earlier filter omitted it.
+	cwd: string?,
+	--- The pane's extra variables, including changes from earlier filters. Tern initially sets `TERN_IDENTITY`, `TERN_PANE`, `TERN_PANE_SOCKET`,
+	--- `TERN_WINDOW_KEY`, `TERN_WINDOW_SOCKET`, `TERN_EXE`, `TERN_LENSES`, `TERN_LENSES_OFF`, `TERN_COMPLETE`, `TERN_BLOB_DIR`; the pane's base environment is the
 	--- login environment, not the daemon's (`tern.getenv` here reads the daemon's).
 	env: { [string]: string },
+}
+
+--- Host only: a partial table returned by a `spawn` filter. Returning nil keeps the entire spec.
+export type SpawnResult = {
+	--- Omit to keep the previous program.
+	program: string?,
+	--- Omit to keep the previous arguments.
+	args: { string }?,
+	--- Omit to clear the directory override. Only the daemon expands a leading `~`.
+	cwd: string?,
+	--- Replaces all extra variables. Omit to clear them.
+	env: { [string]: string }?,
 }
 
 --- Host only: a chat session a pane is about to open again (after a restart, or in a fork), for the `reopen` hook. Tern
@@ -1913,6 +1925,8 @@ export type HostMessage = {
 	data: any,
 	--- The sending window's key, when it is a window of another process.
 	window: string?,
+	--- The sending client's connection, when known (see `PaneEvent.client`).
+	client: number?,
 	--- Answers the window's call with `value` (JSON-able).
 	reply: (self: HostMessage, value: any) -> (),
 }
@@ -3344,7 +3358,7 @@ declare tern: {
 	--- Subscribes `fn` to lifecycle event `name`; annotate its parameters with the payload types.
 	--- Both: `unload(cx)` before a reload replaces the plugin or it is turned off (stop the processes it supervises),
 	--- and `process_exit(ev: ProcessExitEvent, cx)`.
-	--- Host: `spawn(spec: SpawnSpec) -> SpawnSpec?` and `reopen(ev: ReopenEvent) -> string?` (sync filters; a string
+	--- Host: `spawn(spec: SpawnSpec) -> SpawnSpec | SpawnResult?` and `reopen(ev: ReopenEvent) -> string?` (sync filters; a string
 	--- replaces `ev.command`) and `(ev, cx: EffectCx)` for `command_started`,
 	--- `command_finished`, `cwd`, `title`, `pane_exited`, `widget_action` (WidgetActionEvent), and
 	--- `message(ev: HostMessage, cx: EffectCx) -> any` (a window half's `cx.hosts:send`; a non-nil return answers it).
@@ -3396,7 +3410,7 @@ declare tern: {
 		& ((name: "annotation", fn: ReplyHandler<boolean?, AnnotationEvent, WindowCx>) -> ())
 		& ((name: "notification_action", fn: (ev: NotificationActionEvent, cx: WindowCx) -> ()) -> ())
 		& ((name: "editor_hover", fn: (ev: EditorHover, cx: WindowCx) -> ()) -> ())
-		& ((name: "spawn", fn: ReplyHandler<SpawnSpec?, SpawnSpec>) -> ())
+		& ((name: "spawn", fn: ReplyHandler<SpawnSpec | SpawnResult?, SpawnSpec>) -> ())
 		& ((name: "reopen", fn: ReplyHandler<string?, ReopenEvent>) -> ())
 		& ((name: "pane_exited", fn: (ev: PaneExitedEvent, cx: EffectCx) -> ()) -> ())
 		& ((name: "message", fn: ReplyHandler<any, HostMessage, EffectCx>) -> ())
