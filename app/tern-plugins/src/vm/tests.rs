@@ -1669,3 +1669,30 @@ fn runtime_reports_jit() {
 		None
 	);
 }
+
+#[test]
+fn a_paused_file_changed_hook_keeps_changes_queued() {
+	let f = fixture(&[]);
+	let path = f.dir.join("watched.txt");
+	fs::write(&path, "a").unwrap();
+	run(&f, r#"tern.fs.watch("watched.txt")"#).unwrap();
+	fs::write(&path, "b").unwrap();
+	let deadline = Instant::now() + Duration::from_secs(10);
+	while f.vm.changed_files() == 0 {
+		assert!(Instant::now() < deadline, "no file change arrived");
+		thread::sleep(Duration::from_millis(10));
+	}
+	f.vm.pause("file_changed", Duration::from_millis(100));
+	assert_eq!(f.vm.changed_files(), 1);
+	assert_eq!(f.vm.next_changed_file(), None);
+	assert_eq!(f.vm.changed_files(), 1, "a paused hook consumed a change");
+	f.vm
+		.state
+		.paused
+		.borrow_mut()
+		.get_mut("file_changed")
+		.expect("paused")
+		.until = Instant::now();
+	let changed = f.vm.next_changed_file().expect("change after the pause");
+	assert_eq!(PathBuf::from(changed), path);
+}

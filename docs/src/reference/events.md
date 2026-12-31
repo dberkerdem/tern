@@ -38,6 +38,7 @@ window half with two windows open hears each window event once per window.
 | `title` | `(ev, cx)` | `{pane: number, title: string}` |
 | `pane_exited` | `(ev, cx)` | `{pane: number, status: number}` |
 | `process_exit` | `(ev, cx)` | See [`unload` and `process_exit`](#unload-and-process_exit) |
+| `file_changed` | `(ev, cx)` | `{path: string}` |
 | `widget_action` | `(ev, cx)` | `{widget: string, row: string, act: string, value: number?, window: string?, client: number?}`; see [`widget_action`](#widget_action) |
 | `message` | `(ev, cx) -> any` | `{data: any, window: string?, client: number?}` with `ev:reply(value)`: a message from the plugin's window half (`cx.hosts:send`); see [Messages from the window half](api-host.md#messages-from-the-window-half) |
 | `unload` | `(cx)` | None |
@@ -47,7 +48,7 @@ window half with two windows open hears each window event once per window.
 
 Any other name raises `tern.on: unknown host event "<name>" (spawn, reopen,
 command_started, command_finished, cwd, title, pane_exited, process_exit,
-widget_action, message, unload, locale)`.
+file_changed, widget_action, message, unload, locale)`.
 
 ### `command_started`
 
@@ -294,6 +295,26 @@ ends that happened meanwhile (at most 64 per plugin). The payload:
 | `stderr` | The last 64 KiB it wrote to standard error |
 | `timed_out` | `true` when its `timeout_ms` killed it |
 
+## `file_changed`
+
+A watched file changed, in either context. The payload is:
+
+| Field | Meaning |
+| --- | --- |
+| `path` | The watched path |
+
+It fires for writes, metadata changes, creation, atomic replacement (the watch
+follows the new file) and removal. It means "something changed": no count,
+kind, order or contents, so read the file to see what. Changes within about
+100 ms merge into one event. A missing file, or one in a missing folder, may be
+watched and fires when created; files the OS cannot watch are checked about
+once a second. Changes to a symlink's target report the link's path; pointing
+the link elsewhere is not promised to be followed, so unwatch and watch again.
+A watch fires no initial event, so watch first, then read the file, and no
+change falls between. Watches end on unwatch, reload, disable and window close
+(the window half). While the `file_changed` hook is paused for going over
+budget, changes wait and merge.
+
 ## Window events
 
 | Event | Handler | Payload |
@@ -314,6 +335,7 @@ ends that happened meanwhile (at most 64 per plugin). The payload:
 | `status_changed` | `(ev, cx)` | `{pane: number, state: string, outcome: string?}` |
 | `review_changed` | `(ev, cx)` | `{pane: number}` |
 | `git_changed` | `(ev, cx)` | `{repo: string}` |
+| `file_changed` | `(ev, cx)` | `{path: string}` |
 | `settings_changed` | `(ev, cx)` | `{}` |
 | `agent_finished` | `(ev, cx)` | `{pane: number, result: "done" \| "failed" \| "exited" \| "closed"}` |
 | `float_moved` | `(ev, cx)` | `{pane: number, tab: number, over: number, corner: string?, stashed: string?, docked: string?}` |

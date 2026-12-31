@@ -2459,6 +2459,13 @@ export type GitChangedEvent = {
 --- current values with `cx.settings:get`.
 export type SettingsChangedEvent = {}
 
+--- Both: `file_changed` payload: at least one change happened to `path` (no count, kind, order or
+--- contents); read the file to see what changed.
+export type FileChangedEvent = {
+	--- The absolute watched path, not a symlink's target.
+	path: string,
+}
+
 --- Window only: `float_moved` payload: a drag or throw let a floating block go. Keyboard moves and plugin calls
 --- don't fire it.
 export type FloatMovedEvent = {
@@ -3473,6 +3480,12 @@ declare tern: {
 		mkdir: (path: string) -> (),
 		--- Removes a file, symlink, or directory recursively off-thread. Wait for settlement before dependent I/O.
 		remove: (path: string) -> Awaitable<nil>,
+		--- Watches `path` for `file_changed` events; relative paths resolve against the plugin dir.
+		--- A missing file may be watched, also in a missing folder; a directory raises. At most 64
+		--- paths per running half; raises on iOS. Does nothing when already watched.
+		watch: (path: string) -> (),
+		--- Stops watching `path`; does nothing when it is not watched.
+		unwatch: (path: string) -> (),
 	},
 
 	--- Child processes on this context's machine.
@@ -3612,6 +3625,7 @@ declare tern: {
 	--- `command_finished`, `cwd`, `title`, `pane_exited`, `widget_action` (WidgetActionEvent), and
 	--- `message(ev: HostMessage, cx: EffectCx) -> any` (a window half's `cx.hosts:send`; a non-nil return answers it).
 	--- Both deliver `locale(ev: LocaleEvent)` when their locale changes; window handlers also receive `cx`.
+	--- Both: `file_changed(ev: FileChangedEvent, cx)` when a watched path changed (`tern.fs.watch`).
 	--- Window: `window_start(cx: WindowCx)` and `(ev, cx: WindowCx)`
 	--- for `focus`, `pane_created`, `pane_closed` (PaneLifecycleEvent), `pane_exited` (PaneExitedEvent),
 	--- `pane_alert_changed` (PaneAlertChangedEvent),
@@ -3631,6 +3645,8 @@ declare tern: {
 	--- request is queued.
 	on: ((name: "locale", fn: (ev: LocaleEvent, cx: WindowCx) -> ()) -> ())
 		& ((name: "locale", fn: (ev: LocaleEvent) -> ()) -> ())
+		& ((name: "file_changed", fn: (ev: FileChangedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "file_changed", fn: (ev: FileChangedEvent, cx: EffectCx) -> ()) -> ())
 		& ((name: "window_start" | "unload", fn: (cx: WindowCx) -> ()) -> ())
 		& ((name: "unload", fn: (cx: EffectCx) -> ()) -> ())
 		& ((name: "process_exit", fn: (ev: ProcessExitEvent, cx: WindowCx) -> ()) -> ())
