@@ -216,7 +216,7 @@ pub(super) fn install(lua: &Lua, tern: &Table, state: &Rc<State>) -> mlua::Resul
 		let target = Rc::clone(state);
 		t.set(
 			"watch",
-			lua.create_function(move |_, p: String| super::file_watch::watch(&target, &p))?,
+			lua.create_function(move |lua, p: String| super::file_watch::watch(lua, &target, &p))?,
 		)?;
 		let target = Rc::clone(state);
 		t.set(

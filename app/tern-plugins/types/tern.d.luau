@@ -3481,10 +3481,14 @@ declare tern: {
 		--- Removes a file, symlink, or directory recursively off-thread. Wait for settlement before dependent I/O.
 		remove: (path: string) -> Awaitable<nil>,
 		--- Watches `path` for `file_changed` events; relative paths resolve against the plugin dir.
-		--- A missing file may be watched, also in a missing folder; a directory raises. At most 64
-		--- paths per running half; raises on iOS. Does nothing when already watched.
-		watch: (path: string) -> (),
-		--- Stops watching `path`; does nothing when it is not watched.
+		--- Returns at once; the watch is active when the awaitable settles, so read the file in `:next`.
+		--- A missing file may be watched, also in a missing folder; a directory fails the awaitable.
+		--- At most 64 paths per running half; more raises at once, and so does iOS. A repeated
+		--- watch settles once the first is active.
+		watch: (path: string) -> Awaitable<nil>,
+		--- Stops watching `path` at once; its watch gives no more events. Changes Tern has already
+		--- seen before you watch a path again are not reported to the new watch. Does nothing when
+		--- `path` is not watched.
 		unwatch: (path: string) -> (),
 	},
 

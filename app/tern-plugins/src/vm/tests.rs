@@ -1050,6 +1050,22 @@ fn remove_result(vm: &Vm, path: &str) -> Result<Value, String> {
 	}
 }
 
+fn watch_result(vm: &Vm, path: &str) -> Result<(), String> {
+	let fs: Table = vm.api().get("fs").unwrap();
+	let watch: Function = fs.get("watch").unwrap();
+	let value: AnyUserData = watch.call(path).unwrap();
+	let id = value.borrow::<Awaitable>().unwrap().id;
+	let deadline = Instant::now() + Duration::from_secs(10);
+	loop {
+		let _ = vm.ready();
+		if let Some(result) = vm.outcome(id) {
+			return result.map(|value| assert!(value.is_nil()));
+		}
+		assert!(Instant::now() < deadline, "file watch never settled");
+		thread::sleep(Duration::from_millis(5));
+	}
+}
+
 fn write_result(vm: &Vm, path: &str, bytes: &str) -> Result<(), String> {
 	let fs: Table = vm.api().get("fs").unwrap();
 	let write: Function = fs.get("write").unwrap();
@@ -1675,7 +1691,7 @@ fn a_paused_file_changed_hook_keeps_changes_queued() {
 	let f = fixture(&[]);
 	let path = f.dir.join("watched.txt");
 	fs::write(&path, "a").unwrap();
-	run(&f, r#"tern.fs.watch("watched.txt")"#).unwrap();
+	watch_result(&f.vm, "watched.txt").unwrap();
 	fs::write(&path, "b").unwrap();
 	let deadline = Instant::now() + Duration::from_secs(10);
 	while f.vm.changed_files() == 0 {

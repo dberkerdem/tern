@@ -1180,6 +1180,13 @@ impl Vm {
 		crate::api::file_watch::stop(&self.state);
 	}
 
+	/// Parks the file watch worker (tests stand in for a hung mount).
+	#[cfg(test)]
+	#[must_use]
+	pub(crate) fn park_file_watches(&self) -> Option<(flume::Receiver<()>, flume::Sender<()>)> {
+		crate::api::file_watch::park(&self.state)
+	}
+
 	/// Settles due async results and returns queued callbacks, oldest first.
 	/// The owner passes each through [`Vm::unpaused`] right before calling
 	/// it under [`Vm::call`]. Those of a paused hook wait for its pause to

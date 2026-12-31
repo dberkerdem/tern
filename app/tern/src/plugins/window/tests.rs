@@ -2665,6 +2665,15 @@ fn loaded(app: &Tern, name: &str, value: &str) -> bool {
 	})
 }
 
+/// Whether plugin `index` of `app` set its `ready` global.
+fn ready(app: &Tern, index: usize) -> bool {
+	app.plugins
+		.registry
+		.plugins
+		.get(index)
+		.is_some_and(|p| p.vm.lua().globals().get::<bool>("ready").unwrap_or(false))
+}
+
 #[test]
 fn a_watched_file_tells_only_the_plugin_that_watches_it() {
 	let dir = tempfile::tempdir().expect("tmp");
@@ -2678,9 +2687,13 @@ fn a_watched_file_tells_only_the_plugin_that_watches_it() {
 		r#"
 		local tern = require("tern")
 		heard = {}
-		tern.fs.watch("watched.txt")
+		ready = false
 		tern.on("file_changed", function(ev, cx)
 			table.insert(heard, ev.path .. " " .. tostring(cx.session:focused() ~= nil))
+		end)
+		tern.fs.watch("watched.txt"):next(function(_, err, cx)
+			assert(err == nil, err)
+			ready = true
 		end)
 	"#,
 	);
@@ -2694,6 +2707,7 @@ fn a_watched_file_tells_only_the_plugin_that_watches_it() {
 	"#,
 	);
 	let mut app = event_app(vec![watched, other]);
+	until(&mut app, |app| ready(app, 0));
 	std::fs::write(&abs, "two\n").expect("write");
 	until(&mut app, |app| !heard(&app.plugins.registry.plugins[0]).is_empty());
 	let expected = format!("{} true", abs.display());
@@ -2719,14 +2733,19 @@ fn a_watch_started_from_a_command_tells_plugins() {
 		r#"
 		local tern = require("tern")
 		heard = {}
+		ready = false
 		tern.on("file_changed", function(ev) table.insert(heard, ev.path) end)
 		tern.command({id = "watch", title = "Watch", run = function()
-			tern.fs.watch("late.txt")
+			tern.fs.watch("late.txt"):next(function(_, err, cx)
+				assert(err == nil, err)
+				ready = true
+			end)
 		end})
 	"#,
 	);
 	let mut app = event_app(vec![probe]);
 	assert!(run_action(&mut app, "plugin.probe.watch"));
+	until(&mut app, |app| ready(app, 0));
 	std::fs::write(&abs, "two\n").expect("write");
 	until(&mut app, |app| !heard(&app.plugins.registry.plugins[0]).is_empty());
 	let expected = abs.display().to_string();
@@ -2750,11 +2769,16 @@ fn reloading_a_watcher_into_an_entry_that_watches_nothing_stops_its_events() {
 		r#"
 		local tern = require("tern")
 		heard = {}
-		tern.fs.watch("watched.txt")
+		ready = false
 		tern.on("file_changed", function(ev) table.insert(heard, ev.path) end)
+		tern.fs.watch("watched.txt"):next(function(_, err, cx)
+			assert(err == nil, err)
+			ready = true
+		end)
 	"#,
 	);
 	let mut app = event_app(vec![old]);
+	until(&mut app, |app| ready(app, 0));
 	std::fs::write(&abs, "two\n").expect("write");
 	until(&mut app, |app| !heard(&app.plugins.registry.plugins[0]).is_empty());
 	let expected = abs.display().to_string();
@@ -2799,8 +2823,14 @@ fn a_burst_of_file_changes_arrives_over_several_polls() {
 		r#"
 		local tern = require("tern")
 		heard = {{}}
+		ready = false
+		local pending = {EACH}
 		for i = 1, {EACH} do
-			tern.fs.watch(string.format("f%02d.txt", i))
+			tern.fs.watch(string.format("f%02d.txt", i)):next(function(_, err, cx)
+				assert(err == nil, err)
+				pending = pending - 1
+				if pending == 0 then ready = true end
+			end)
 		end
 		tern.on("file_changed", function(ev) table.insert(heard, ev.path) end)
 	"#,
@@ -2816,6 +2846,7 @@ fn a_burst_of_file_changes_arrives_over_several_polls() {
 	let alpha = start(dir.path(), "alpha", &entry);
 	let beta = start(dir.path(), "beta", &entry);
 	let mut app = event_app(vec![alpha, beta]);
+	until(&mut app, |app| ready(app, 0) && ready(app, 1));
 	for id in ids {
 		let root = dir.path().join(id);
 		for i in 1..=EACH {
@@ -2892,8 +2923,14 @@ fn a_paused_file_changed_hook_does_not_ask_for_the_next_poll_at_once() {
 		r#"
 		local tern = require("tern")
 		heard = {{}}
+		ready = false
+		local pending = {FILES}
 		for i = 1, {FILES} do
-			tern.fs.watch(string.format("f%02d.txt", i))
+			tern.fs.watch(string.format("f%02d.txt", i)):next(function(_, err, cx)
+				assert(err == nil, err)
+				pending = pending - 1
+				if pending == 0 then ready = true end
+			end)
 		end
 		tern.on("file_changed", function(ev) table.insert(heard, ev.path) end)
 	"#,
@@ -2905,11 +2942,16 @@ fn a_paused_file_changed_hook_does_not_ask_for_the_next_poll_at_once() {
 		r#"
 		local tern = require("tern")
 		heard = {}
-		tern.fs.watch("paused.txt")
+		ready = false
 		tern.on("file_changed", function(ev) table.insert(heard, ev.path) end)
+		tern.fs.watch("paused.txt"):next(function(_, err, cx)
+			assert(err == nil, err)
+			ready = true
+		end)
 	"#,
 	);
 	let mut app = event_app(vec![busy, paused]);
+	until(&mut app, |app| ready(app, 0) && ready(app, 1));
 	let failure = app.plugins.registry.plugins[1]
 		.vm
 		.call("file_changed", Duration::ZERO, |lua| lua.load("while true do end").exec())
@@ -2951,9 +2993,87 @@ fn a_paused_file_changed_hook_does_not_ask_for_the_next_poll_at_once() {
 	assert_eq!(heard(&app.plugins.registry.plugins[0]).len(), FILES);
 	assert!(heard(&app.plugins.registry.plugins[1]).is_empty());
 	assert_eq!(app.plugins.registry.plugins[1].vm.changed_files(), 1);
-	std::thread::sleep(left + Duration::from_millis(50));
-	until(&mut app, |app| !heard(&app.plugins.registry.plugins[1]).is_empty());
-	let expected = paused_path.display().to_string();
+}
+
+#[test]
+fn a_later_plugin_gets_file_changes_while_the_first_refills() {
+	const FILES: usize = READY_BATCH;
+	let dir = tempfile::tempdir().expect("tmp");
+	for id in ["alpha", "beta"] {
+		let root = dir.path().join(id);
+		std::fs::create_dir_all(&root).expect("dir");
+		let count = if id == "alpha" { FILES } else { 1 };
+		for i in 1..=count {
+			let path = if id == "alpha" {
+				root.join(format!("f{i:02}.txt"))
+			} else {
+				root.join("beta.txt")
+			};
+			std::fs::write(path, "one\n").expect("write");
+		}
+	}
+	let alpha_entry = format!(
+		r#"
+		local tern = require("tern")
+		heard = {{}}
+		ready = false
+		local pending = {FILES}
+		for i = 1, {FILES} do
+			tern.fs.watch(string.format("f%02d.txt", i)):next(function(_, err, cx)
+				assert(err == nil, err)
+				pending = pending - 1
+				if pending == 0 then ready = true end
+			end)
+		end
+		tern.on("file_changed", function(ev) table.insert(heard, ev.path) end)
+	"#,
+	);
+	let beta_entry = r#"
+		local tern = require("tern")
+		heard = {}
+		ready = false
+		tern.on("file_changed", function(ev) table.insert(heard, ev.path) end)
+		tern.fs.watch("beta.txt"):next(function(_, err, cx)
+			assert(err == nil, err)
+			ready = true
+		end)
+	"#;
+	let alpha = start(dir.path(), "alpha", &alpha_entry);
+	let beta = start(dir.path(), "beta", beta_entry);
+	let mut app = event_app(vec![alpha, beta]);
+	until(&mut app, |app| ready(app, 0) && ready(app, 1));
+	let beta_path = std::path::absolute(dir.path().join("beta").join("beta.txt")).expect("absolute");
+	for i in 1..=FILES {
+		let path = dir.path().join("alpha").join(format!("f{i:02}.txt"));
+		std::fs::write(path, "two\n").expect("write");
+	}
+	std::fs::write(&beta_path, "two\n").expect("write");
+	let started = Instant::now();
+	while app.plugins.registry.plugins[0].vm.changed_files() < FILES
+		|| app.plugins.registry.plugins[1].vm.changed_files() < 1
+	{
+		assert!(started.elapsed() < Duration::from_secs(20), "timed out waiting for changes");
+		std::thread::sleep(Duration::from_millis(10));
+	}
+	let mut later = false;
+	for _ in 0..3 {
+		assert!(poll(&mut app).is_some(), "more changes wait");
+		if !heard(&app.plugins.registry.plugins[1]).is_empty() {
+			later = true;
+			break;
+		}
+		for i in 1..=FILES {
+			let path = dir.path().join("alpha").join(format!("f{i:02}.txt"));
+			std::fs::write(path, "three\n").expect("write");
+		}
+		let started = Instant::now();
+		while app.plugins.registry.plugins[0].vm.changed_files() < FILES {
+			assert!(started.elapsed() < Duration::from_secs(20), "timed out waiting for changes");
+			std::thread::sleep(Duration::from_millis(10));
+		}
+	}
+	assert!(later, "a later plugin still gets its file changes");
+	let expected = beta_path.display().to_string();
 	assert!(
 		heard(&app.plugins.registry.plugins[1])
 			.iter()

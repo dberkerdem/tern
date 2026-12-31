@@ -1924,7 +1924,13 @@ fn wait_kv(data: &Path, id: &str, what: &str, done: impl Fn(&Value) -> bool) -> 
 #[test]
 fn file_changed_reaches_the_watcher_with_the_absolute_path() {
 	const WATCHED: &str = r#"local tern = require("tern")
-tern.fs.watch("notes.txt")
+tern.fs.watch("notes.txt"):next(function(_, err)
+	if err then
+		tern.kv.set("watch_error", err)
+	else
+		tern.kv.set("ready", true)
+	end
+end)
 tern.on("file_changed", function(ev, cx)
 	local count = (tern.kv.get("count") or 0) + 1
 	tern.kv.set("count", count)
@@ -1948,6 +1954,7 @@ end)
 	let rt = runtime(&plugins, &data);
 	ready(&rt, "watched");
 	ready(&rt, "deaf");
+	wait_kv(&data, "watched", "the settled watch", |v| v["ready"] == true);
 	fs::write(&notes, "one").unwrap();
 	let outs = collect(&rt, Duration::from_secs(5), |o| !toasts(o).is_empty());
 	assert!(!toasts(&outs).is_empty(), "{outs:?}");
@@ -1970,18 +1977,31 @@ end)
 #[test]
 fn a_reload_that_stops_watching_hears_nothing() {
 	const WATCHED: &str = r#"local tern = require("tern")
-tern.fs.watch("watched.txt")
+tern.fs.watch("watched.txt"):next(function(_, err)
+	if err then
+		tern.kv.set("watch_error", err)
+	else
+		tern.kv.set("ready", true)
+	end
+end)
 tern.on("file_changed", function()
 	tern.kv.set("count", (tern.kv.get("count") or 0) + 1)
 end)
 "#;
 	const UNWATCHED: &str = r#"local tern = require("tern")
+tern.kv.set("loaded", true)
 tern.on("file_changed", function()
 	tern.kv.set("count", (tern.kv.get("count") or 0) + 1)
 end)
 "#;
 	const SENTINEL: &str = r#"local tern = require("tern")
-tern.fs.watch("sentinel.txt")
+tern.fs.watch("sentinel.txt"):next(function(_, err)
+	if err then
+		tern.kv.set("watch_error", err)
+	else
+		tern.kv.set("ready", true)
+	end
+end)
 tern.on("file_changed", function()
 	tern.kv.set("count", (tern.kv.get("count") or 0) + 1)
 end)
@@ -1998,6 +2018,8 @@ end)
 	let mut rt = runtime(&plugins, &data);
 	ready(&rt, "watched");
 	ready(&rt, "sentinel");
+	wait_kv(&data, "watched", "the watched watch", |v| v["ready"] == true);
+	wait_kv(&data, "sentinel", "the sentinel watch", |v| v["ready"] == true);
 	fs::write(&sentinel, "one").unwrap();
 	wait_kv(&data, "sentinel", "the first sentinel event", |v| {
 		v["count"].as_u64().is_some_and(|n| n >= 1)
@@ -2010,9 +2032,13 @@ end)
 	fs::write(plugins.join("watched/host.luau"), UNWATCHED).unwrap();
 	rt.reload_one("watched", Switches::default());
 	ready(&rt, "watched");
+	wait_kv(&data, "watched", "the reloaded VM", |v| v["loaded"] == true);
 	fs::write(&watched, "two").unwrap();
 	collect(&rt, Duration::from_millis(500), |_| false);
-	assert_eq!(kv_value(&data, "watched"), Value::Null, "the reloaded plugin watches nothing");
+	assert!(
+		kv_value(&data, "watched").get("count").is_none(),
+		"the reloaded plugin watches nothing"
+	);
 
 	fs::write(&sentinel, "three").unwrap();
 	wait_kv(&data, "sentinel", "the second sentinel event", |v| {
@@ -2025,8 +2051,19 @@ end)
 #[test]
 fn unwatching_the_other_changed_file_drops_its_event() {
 	const BOTH: &str = r#"local tern = require("tern")
-tern.fs.watch("a.txt")
-tern.fs.watch("b.txt")
+local pending = 2
+local function settled(_, err)
+	if err then
+		tern.kv.set("watch_error", err)
+		return
+	end
+	pending = pending - 1
+	if pending == 0 then
+		tern.kv.set("ready", true)
+	end
+end
+tern.fs.watch("a.txt"):next(settled)
+tern.fs.watch("b.txt"):next(settled)
 tern.on("file_changed", function(ev)
 	local paths = tern.kv.get("paths") or {}
 	paths[#paths + 1] = ev.path
@@ -2050,6 +2087,7 @@ end)
 	fs::write(&b, "zero").unwrap();
 	let rt = runtime(&plugins, &data);
 	ready(&rt, "both");
+	wait_kv(&data, "both", "the settled watches", |v| v["ready"] == true);
 	fs::write(&a, "a").unwrap();
 	fs::write(&b, "b").unwrap();
 	wait_kv(&data, "both", "the first file_changed event", |v| {

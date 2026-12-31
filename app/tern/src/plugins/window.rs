@@ -156,6 +156,8 @@ struct Registry {
 	plugins:      Vec<WindowPlugin>,
 	/// After a burst, give the next plugin the first turn.
 	next_ready:   usize,
+	/// After a burst of file changes, give the next plugin the first turn.
+	next_changed: usize,
 	/// Every local plugin with its status here.
 	entries:      Vec<Entry>,
 	/// Directory entries that are not usable plugins.
@@ -3426,9 +3428,14 @@ fn deliver_events(w: &mut Window, app: &mut Tern) -> bool {
 /// arrives, and one [`Turn`] in all. `true` when a change not held by a
 /// pause waits for the next poll.
 fn files_changed(registry: &mut Registry, app: &mut Tern) -> bool {
-	let mut turn = Turn::new(registry);
 	let count = registry.plugins.len();
-	for index in 0..count {
+	if count == 0 {
+		registry.next_changed = 0;
+		return false;
+	}
+	let mut turn = Turn::new(registry);
+	for offset in 0..count {
+		let index = (registry.next_changed + offset) % count;
 		let p = &mut registry.plugins[index];
 		while p.vm.changed_files() > 0 {
 			let Some(path) = p.vm.next_changed_file() else {
@@ -3444,10 +3451,12 @@ fn files_changed(registry: &mut Registry, app: &mut Tern) -> bool {
 				invoke(p, app, "file_changed", CALL, func, args, |_| Ok(()));
 			}
 			if !funcs.is_empty() && turn.spent() {
-				return registry.plugins[index..].iter().any(waits);
+				registry.next_changed = index + 1;
+				return registry.plugins.iter().any(waits);
 			}
 		}
 	}
+	registry.next_changed = 0;
 	false
 }
 

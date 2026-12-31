@@ -304,16 +304,32 @@ A watched file changed, in either context. The payload is:
 | `path` | The watched path |
 
 It fires for writes, metadata changes, creation, atomic replacement (the watch
-follows the new file) and removal. It means "something changed": no count,
-kind, order or contents, so read the file to see what. Changes within about
-100 ms merge into one event. A missing file, or one in a missing folder, may be
-watched and fires when created; files the OS cannot watch are checked about
-once a second. Changes to a symlink's target report the link's path; pointing
-the link elsewhere is not promised to be followed, so unwatch and watch again.
-A watch fires no initial event, so watch first, then read the file, and no
-change falls between. Watches end on unwatch, reload, disable and window close
-(the window half). While the `file_changed` hook is paused for going over
-budget, changes wait and merge.
+follows the new file) and removal. The OS watch reports metadata changes; the
+once-a-second fallback compares only size, modification time and whether the
+file was replaced, so a permission-only change is missed there. It means
+"something changed": no count, kind, order or contents, so read the file to see
+what. Changes within about 100 ms merge into one event. A missing file, or one
+in a missing folder, may be watched and fires when a file is created there; a
+directory that appears at a watched missing path is not reported, and a
+watched file replaced by a directory reports as removed. Changes to a symlink's
+target report the link's path; pointing the link elsewhere is not promised to
+be followed, so unwatch and watch again. A watch fires no initial event;
+changes before its awaitable settles may go unreported, so read the file in
+`:next`. Changes Tern has already seen before you watch a path again are not
+reported to the new watch; rarely, when another watch of the plugin covers the
+same file or folder, a change from just before can still arrive as one extra
+event. Watches end on unwatch, reload, disable and window close (the window
+half). While the `file_changed` hook is paused for going over budget, changes
+wait and merge.
+
+```lua
+tern.on("file_changed", function(ev, cx: EffectCx)
+	cx:toast("info", ev.path)
+end)
+```
+
+Annotate the host handler's `cx` as `EffectCx`: without it, the type checker
+cannot pick the host overload.
 
 ## Window events
 
